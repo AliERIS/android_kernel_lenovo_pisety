@@ -459,10 +459,17 @@ static int validate_change(const struct cpuset *cur, const struct cpuset *trial)
 
 	par = parent_cs(cur);
 
-	/* We must be a subset of our parent cpuset */
+	/* We must be a subset of our parent cpuset (or possible CPUs when child of top_cpuset) */
 	ret = -EACCES;
-	if (!is_cpuset_subset(trial, par))
+	if (par == &top_cpuset) {
+		if (!cpumask_subset(trial->cpus_allowed, cpu_possible_mask) ||
+		    !nodes_subset(trial->mems_allowed, par->mems_allowed) ||
+		    is_cpu_exclusive(trial) > is_cpu_exclusive(par) ||
+		    is_mem_exclusive(trial) > is_mem_exclusive(par))
+			goto out;
+	} else if (!is_cpuset_subset(trial, par)) {
 		goto out;
+	}
 
 	/*
 	 * If either I or some sibling (!= me) is exclusive, we can't
@@ -482,11 +489,11 @@ static int validate_change(const struct cpuset *cur, const struct cpuset *trial)
 
 	/*
 	 * Cpusets with tasks - existing or newly being attached - can't
-	 * have empty cpus_allowed or mems_allowed.
+	 * have empty or all-offline cpus_allowed or empty mems_allowed.
 	 */
 	ret = -ENOSPC;
 	if ((cgroup_task_count(cur->css.cgroup) || cur->attach_in_progress) &&
-	    (cpumask_empty(trial->cpus_allowed) ||
+	    (!cpumask_intersects(trial->cpus_allowed, cpu_active_mask) ||
 	     nodes_empty(trial->mems_allowed)))
 		goto out;
 
@@ -885,7 +892,7 @@ static int update_cpumask(struct cpuset *cs, struct cpuset *trialcs,
 		if (retval < 0)
 			return retval;
 
-		if (!cpumask_subset(trialcs->cpus_allowed, cpu_active_mask))
+		if (!cpumask_subset(trialcs->cpus_allowed, cpu_possible_mask))
 			return -EINVAL;
 	}
 	retval = validate_change(cs, trialcs);
@@ -1447,6 +1454,8 @@ static void cpuset_attach(struct cgroup *cgrp, struct cgroup_taskset *tset)
 	/* prepare for attach */
 	if (cs == &top_cpuset)
 		cpumask_copy(cpus_attach, cpu_possible_mask);
+	else if (cpumask_intersects(cs->cpus_allowed, cpu_active_mask))
+		cpumask_copy(cpus_attach, cs->cpus_allowed);
 	else
 		guarantee_online_cpus(cs, cpus_attach);
 
@@ -1971,6 +1980,7 @@ struct cgroup_subsys cpuset_subsys = {
 	.can_attach = cpuset_can_attach,
 	.cancel_attach = cpuset_cancel_attach,
 	.attach = cpuset_attach,
+	.allow_attach = subsys_cgroup_allow_attach,
 	.subsys_id = cpuset_subsys_id,
 	.base_cftypes = files,
 	.early_init = 1,
@@ -2055,8 +2065,9 @@ static void cpuset_propagate_hotplug_workfn(struct work_struct *work)
 	cpumask_andnot(&off_cpus, cs->cpus_allowed, top_cpuset.cpus_allowed);
 	nodes_andnot(off_mems, cs->mems_allowed, top_cpuset.mems_allowed);
 
-	/* remove offline cpus from @cs */
-	if (!cpumask_empty(&off_cpus)) {
+	/* Keep configured cpus_allowed across dynamic hotplug unless all CPUs in @cs went offline */
+	if (!cpumask_intersects(cs->cpus_allowed, top_cpuset.cpus_allowed) &&
+	    !cpumask_empty(&off_cpus)) {
 		mutex_lock(&callback_mutex);
 		cpumask_andnot(cs->cpus_allowed, cs->cpus_allowed, &off_cpus);
 		mutex_unlock(&callback_mutex);
