@@ -1081,7 +1081,7 @@ static int sched_rt_runtime_exceeded(struct rt_rq *rt_rq)
 
 	if (rt_rq->rt_time > runtime) {
 		struct rt_bandwidth *rt_b = sched_rt_bandwidth(rt_rq);
-		int cpu = rq_cpu(rt_rq->rq);
+		int cpu = rq_cpu(rq_of_rt_rq(rt_rq));
 
 		printk_deferred("sched: cpu=%d rt_time %llu <-> runtime"
 			     " [%llu -> %llu], exec_task[%d:%s], prio=%d, exec_delta_time[%llu]"
