@@ -783,6 +783,7 @@ int kbase_mmu_teardown_pages(struct kbase_context *kctx, u64 vpfn, size_t nr)
 	phys_addr_t pgd;
 	u64 *pgd_page;
 	struct kbase_device *kbdev;
+	u64 requested_vpfn = vpfn;
 	size_t requested_nr = nr;
 	struct kbase_mmu_mode const *mmu_mode;
 
@@ -835,7 +836,7 @@ int kbase_mmu_teardown_pages(struct kbase_context *kctx, u64 vpfn, size_t nr)
 		kunmap(p);
 	}
 
-	kbase_mmu_flush(kctx, vpfn, requested_nr);
+	kbase_mmu_flush(kctx, requested_vpfn, requested_nr);
 	return 0;
 }
 
@@ -857,6 +858,7 @@ int kbase_mmu_update_pages(struct kbase_context *kctx, u64 vpfn, phys_addr_t *ph
 {
 	phys_addr_t pgd;
 	u64 *pgd_page;
+	u64 requested_vpfn = vpfn;
 	size_t requested_nr = nr;
 	struct kbase_mmu_mode const *mmu_mode;
 
@@ -909,7 +911,7 @@ int kbase_mmu_update_pages(struct kbase_context *kctx, u64 vpfn, phys_addr_t *ph
 		kunmap(pfn_to_page(PFN_DOWN(pgd)));
 	}
 
-	kbase_mmu_flush(kctx, vpfn, requested_nr);
+	kbase_mmu_flush(kctx, requested_vpfn, requested_nr);
 
 	return 0;
 }
