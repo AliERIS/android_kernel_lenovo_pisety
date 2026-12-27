@@ -43,7 +43,6 @@
 
 #define GED_IOCTL_PARAM_BUF_SIZE 0x3000 //12KB
 
-#ifdef GED_DEBUG
 #define GED_LOG_BUF_COMMON_HWC "HWC"
 static GED_LOG_BUF_HANDLE ghLogBuf_HWC = 0;
 #define GED_LOG_BUF_COMMON_FENCE "FENCE"
@@ -51,7 +50,6 @@ static GED_LOG_BUF_HANDLE ghLogBuf_FENCE = 0;
 #define GED_LOG_BUF_COMMON_GLES "GLES"
 static GED_LOG_BUF_HANDLE ghLogBuf_GLES = 0;
 GED_LOG_BUF_HANDLE ghLogBuf_GED = 0;
-#endif
 
 
 GED_LOG_BUF_HANDLE ghLogBuf_DVFS = 0;
@@ -273,7 +271,6 @@ static void ged_exit(void)
 	ghLogBuf_DVFS = 0;
 	ghLogBuf_ged_srv = 0;
 #endif   
-#ifdef GED_DEBUG
 	ged_log_buf_free(ghLogBuf_GED);
 	ghLogBuf_GED = 0;
 	ged_log_buf_free(ghLogBuf_GLES);
@@ -282,7 +279,6 @@ static void ged_exit(void)
 	ghLogBuf_FENCE = 0;
 	ged_log_buf_free(ghLogBuf_HWC);
 	ghLogBuf_HWC = 0;
-#endif
 
 	ged_dvfs_system_exit();
 
@@ -374,6 +370,11 @@ static int ged_init(void)
 	ghLogBuf_FENCE = ged_log_buf_alloc(256, 128 * 256, GED_LOG_BUF_TYPE_RINGBUFFER, GED_LOG_BUF_COMMON_FENCE, NULL);
 	ghLogBuf_GLES = ged_log_buf_alloc(160, 128 * 160, GED_LOG_BUF_TYPE_RINGBUFFER, GED_LOG_BUF_COMMON_GLES, NULL);
 	ghLogBuf_GED = ged_log_buf_alloc(32, 64 * 32, GED_LOG_BUF_TYPE_RINGBUFFER, "GED internal", NULL);
+#else
+	ghLogBuf_HWC = ged_log_buf_alloc(64, 128 * 64, GED_LOG_BUF_TYPE_RINGBUFFER, GED_LOG_BUF_COMMON_HWC, NULL);
+	ghLogBuf_FENCE = ged_log_buf_alloc(32, 128 * 32, GED_LOG_BUF_TYPE_RINGBUFFER, GED_LOG_BUF_COMMON_FENCE, NULL);
+	ghLogBuf_GLES = ged_log_buf_alloc(32, 128 * 32, GED_LOG_BUF_TYPE_RINGBUFFER, GED_LOG_BUF_COMMON_GLES, NULL);
+	ghLogBuf_GED = ged_log_buf_alloc(16, 64 * 16, GED_LOG_BUF_TYPE_RINGBUFFER, "GED internal", NULL);
 #endif
 
 #ifdef GED_DVFS_DEBUG_BUF

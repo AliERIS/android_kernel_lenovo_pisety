@@ -93,6 +93,10 @@ struct kioctx {
 	} ____cacheline_aligned_in_smp;
 
 	struct {
+		atomic_t	reqs_available;
+	} ____cacheline_aligned_in_smp;
+
+	struct {
 		spinlock_t	ctx_lock;
 		struct list_head active_reqs;	/* used for cancellation */
 	} ____cacheline_aligned_in_smp;
@@ -104,6 +108,7 @@ struct kioctx {
 
 	struct {
 		unsigned	tail;
+		unsigned	completed_events;
 		spinlock_t	completion_lock;
 	} ____cacheline_aligned_in_smp;
 
@@ -373,6 +378,8 @@ static struct kioctx *ioctx_alloc(unsigned nr_events)
 	if (aio_setup_ring(ctx) < 0)
 		goto out_freectx;
 
+	atomic_set(&ctx->reqs_available, ctx->nr_events - 1);
+
 	/* limit the number of system wide aios */
 	spin_lock(&aio_nr_lock);
 	if (aio_nr + nr_events > aio_max_nr ||
@@ -509,26 +516,61 @@ void exit_aio(struct mm_struct *mm)
  * This prevents races between the aio code path referencing the
  * req (after submitting it) and aio_complete() freeing the req.
  */
+/* Must be called with ctx->completion_lock held */
+static void refill_reqs_available_locked(struct kioctx *ctx, unsigned head,
+					 unsigned tail)
+{
+	unsigned events_in_ring, completed;
+
+	if (unlikely(head >= ctx->nr_events))
+		return;
+
+	events_in_ring = (tail >= head) ? (tail - head) :
+		(ctx->nr_events - head + tail);
+	completed = ctx->completed_events;
+	if (completed > events_in_ring) {
+		unsigned avail = completed - events_in_ring;
+
+		ctx->completed_events -= avail;
+		atomic_add(avail, &ctx->reqs_available);
+	}
+}
+
+static void refill_reqs_available(struct kioctx *ctx)
+{
+	unsigned long flags;
+	struct aio_ring *ring;
+	unsigned head;
+
+	spin_lock_irqsave(&ctx->completion_lock, flags);
+	ring = kmap_atomic(ctx->ring_pages[0]);
+	head = ring->head;
+	kunmap_atomic(ring);
+	refill_reqs_available_locked(ctx, head, ctx->tail);
+	spin_unlock_irqrestore(&ctx->completion_lock, flags);
+}
+
 static inline struct kiocb *aio_get_req(struct kioctx *ctx)
 {
 	struct kiocb *req;
 
-	if (atomic_read(&ctx->reqs_active) >= ctx->nr_events)
-		return NULL;
-
-	if (atomic_inc_return(&ctx->reqs_active) > ctx->nr_events - 1)
-		goto out_put;
+	if (atomic_dec_if_positive(&ctx->reqs_available) < 0) {
+		refill_reqs_available(ctx);
+		if (atomic_dec_if_positive(&ctx->reqs_available) < 0)
+			return NULL;
+	}
 
 	req = kmem_cache_alloc(kiocb_cachep, GFP_KERNEL|__GFP_ZERO);
 	if (unlikely(!req))
 		goto out_put;
 
+	atomic_inc(&ctx->reqs_active);
 	atomic_set(&req->ki_users, 2);
 	req->ki_ctx = ctx;
 
 	return req;
 out_put:
-	atomic_dec(&ctx->reqs_active);
+	atomic_inc(&ctx->reqs_available);
 	return NULL;
 }
 
@@ -617,6 +659,7 @@ void aio_complete(struct kiocb *iocb, long res, long res2)
 	 */
 	if (unlikely(xchg(&iocb->ki_cancel,
 			  KIOCB_CANCELLED) == KIOCB_CANCELLED)) {
+		atomic_inc(&ctx->reqs_available);
 		atomic_dec(&ctx->reqs_active);
 		/* Still need the wake_up in case free_ioctx is waiting */
 		goto put_rq;
@@ -656,6 +699,7 @@ void aio_complete(struct kiocb *iocb, long res, long res2)
 	smp_wmb();	/* make event visible before updating tail */
 
 	ctx->tail = tail;
+	ctx->completed_events++;
 
 	ring = kmap_atomic(ctx->ring_pages[0]);
 	ring->tail = tail;
@@ -751,10 +795,17 @@ static long aio_read_events_ring(struct kioctx *ctx,
 		head %= ctx->nr_events;
 	}
 
-	ring = kmap_atomic(ctx->ring_pages[0]);
-	ring->head = head;
-	kunmap_atomic(ring);
-	flush_dcache_page(ctx->ring_pages[0]);
+	{
+		unsigned long flags;
+
+		spin_lock_irqsave(&ctx->completion_lock, flags);
+		ring = kmap_atomic(ctx->ring_pages[0]);
+		ring->head = head;
+		kunmap_atomic(ring);
+		flush_dcache_page(ctx->ring_pages[0]);
+		refill_reqs_available_locked(ctx, head, ctx->tail);
+		spin_unlock_irqrestore(&ctx->completion_lock, flags);
+	}
 
 	pr_debug("%li  h%u t%u\n", ret, head, ctx->tail);
 out:
@@ -1145,6 +1196,7 @@ static int io_submit_one(struct kioctx *ctx, struct iocb __user *user_iocb,
 	aio_put_req(req);	/* drop extra ref to req */
 	return 0;
 out_put_req:
+	atomic_inc(&ctx->reqs_available);
 	atomic_dec(&ctx->reqs_active);
 	aio_put_req(req);	/* drop extra ref to req */
 	aio_put_req(req);	/* drop i/o ref to req */

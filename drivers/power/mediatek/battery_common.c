@@ -283,6 +283,7 @@ static enum power_supply_property battery_props[] = {
 	POWER_SUPPLY_PROP_CAPACITY,
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	/* Add for Battery Service */
+	POWER_SUPPLY_PROP_TEMP,
 	POWER_SUPPLY_PROP_batt_vol,
 	POWER_SUPPLY_PROP_batt_temp,
 	/* Add for EM */
@@ -592,11 +593,12 @@ static int battery_get_property(struct power_supply *psy,
 		// for AOSP 6.0
 		val->intval = data->BAT_batt_vol; /* uV */
 		break;
-	case POWER_SUPPLY_PROP_batt_vol:
-		val->intval = data->BAT_batt_vol;
-		break;
+	case POWER_SUPPLY_PROP_TEMP:
 	case POWER_SUPPLY_PROP_batt_temp:
 		val->intval = data->BAT_batt_temp;
+		break;
+	case POWER_SUPPLY_PROP_batt_vol:
+		val->intval = data->BAT_batt_vol;
 		break;
 	case POWER_SUPPLY_PROP_TemperatureR:
 		val->intval = data->BAT_TemperatureR;

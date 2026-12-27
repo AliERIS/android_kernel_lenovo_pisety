@@ -315,6 +315,17 @@ void kbase_job_done(struct kbase_device *kbdev, u32 done)
 							kbase_exception_name
 							(kbdev,
 							completion_code));
+#if KBASE_GPU_RESET_EN
+					if (completion_code ==
+						BASE_JD_EVENT_JOB_READ_FAULT &&
+						kbase_prepare_to_reset_gpu_locked(
+							kbdev)) {
+						dev_err(kbdev->dev,
+							"Issuing GPU soft-reset after slot %d fault 0x%08x\n",
+							i, completion_code);
+						kbase_reset_gpu_locked(kbdev);
+					}
+#endif
 				}
 
 				kbase_gpu_irq_evict(kbdev, i);
