@@ -385,6 +385,8 @@ static inline suspend_state_t pm_autosleep_state(void) { return PM_SUSPEND_ON; }
 
 #ifdef CONFIG_EARLYSUSPEND
 /* kernel/power/earlysuspend.c */
+struct workqueue_struct;
+extern struct workqueue_struct *suspend_work_queue;
 void request_suspend_state(suspend_state_t state);
 suspend_state_t get_suspend_state(void);
 #endif

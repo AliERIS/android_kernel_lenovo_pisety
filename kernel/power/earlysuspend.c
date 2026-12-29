@@ -144,16 +144,8 @@ static void early_suspend(struct work_struct *work)
 	/* Remove sys_sync from early_suspend, and use work queue to complete sys_sync */
 
  abort:
-	if (state == SUSPEND_REQUESTED_AND_SUSPENDED) {
-		/* wake_unlock(&main_wake_lock); */
-#ifdef CONFIG_MTK_HIBERNATION
-		suspend_state_t susp_state = get_suspend_state();
-		pm_warn("calling pm_autosleep_set_state() with parameter: %d\n", susp_state);
-		pm_autosleep_set_state(susp_state);
-#else
-		pm_autosleep_set_state(PM_SUSPEND_MEM);
-#endif
-	}
+	/* Deep suspend is driven by userspace SystemSuspend via /sys/power/state */
+	;
 }
 
 static void late_resume(struct work_struct *work)
@@ -164,8 +156,6 @@ static void late_resume(struct work_struct *work)
 	int completed = 0, count = 0;
 
 	pr_warn("@@@@@@@@@@@@@@@@@@@@@@@\n@@@__late_resume__@@@\n@@@@@@@@@@@@@@@@@@@@@@@\n");
-
-	pm_autosleep_set_state(PM_SUSPEND_ON);
 
 	mutex_lock(&early_suspend_lock);
 	spin_lock_irqsave(&state_lock, irqflags);

@@ -453,11 +453,14 @@ static ssize_t state_store(struct kobject *kobj, struct kobj_attribute *attr,
 
     if (state < PM_SUSPEND_MAX) {
 #ifdef CONFIG_EARLYSUSPEND
-        if (state == PM_SUSPEND_ON || pm_states[state].state) {
+        /* Modern Android SystemSuspend writes "mem" expecting synchronous suspend;
+         * only "on" (e.g. init.rc onrestart) triggers late_resume here. */
+        if (state == PM_SUSPEND_ON) {
             error = 0;
-            request_suspend_state(state);
-        } else
-            error = -EINVAL;
+            request_suspend_state(PM_SUSPEND_ON);
+        } else {
+            error = pm_suspend(state);
+        }
 #else
         error = enter_state(state);
 #endif
@@ -683,8 +686,48 @@ power_attr(pm_freeze_timeout);
 
 #endif	/* CONFIG_FREEZER*/
 
+#ifdef CONFIG_EARLYSUSPEND
+static ssize_t early_suspend_show(struct kobject *kobj,
+				  struct kobject_attribute *attr,
+				  char *buf)
+{
+	return sprintf(buf, "%s\n",
+		       get_suspend_state() == PM_SUSPEND_ON ? "on" : "mem");
+}
+
+static ssize_t early_suspend_store(struct kobject *kobj,
+				   struct kobject_attribute *attr,
+				   const char *buf, size_t n)
+{
+	const char *p = memchr(buf, '\n', n);
+	size_t len = p ? (size_t)(p - buf) : n;
+	suspend_state_t target;
+
+	if ((len == 2 && !strncmp(buf, "on", 2)) ||
+	    (len == 1 && buf[0] == '0')) {
+		target = PM_SUSPEND_ON;
+	} else if ((len == 3 && (!strncmp(buf, "mem", 3) || !strncmp(buf, "off", 3))) ||
+		   (len == 1 && buf[0] == '1')) {
+		target = PM_SUSPEND_MEM;
+	} else {
+		return -EINVAL;
+	}
+
+	request_suspend_state(target);
+	if (suspend_work_queue)
+		flush_workqueue(suspend_work_queue);
+
+	return n;
+}
+
+power_attr(early_suspend);
+#endif
+
 static struct attribute * g[] = {
 	&state_attr.attr,
+#ifdef CONFIG_EARLYSUSPEND
+	&early_suspend_attr.attr,
+#endif
 #ifdef CONFIG_PM_TRACE
 	&pm_trace_attr.attr,
 	&pm_trace_dev_match_attr.attr,

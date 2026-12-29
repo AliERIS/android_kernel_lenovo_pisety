@@ -5004,11 +5004,10 @@ unsigned int primary_display_get_ticket(void)
 int primary_suspend_release_fence(void)
 {
 	unsigned int session = (unsigned int)((DISP_SESSION_PRIMARY) << 16 | (0));
-	unsigned int i = 0;
-	for (i = 0; i < HW_OVERLAY_COUNT; i++) {
-		DISPMSG("mtkfb_release_layer_fence  session=0x%x,layerid=%d\n", session, i);
-		mtkfb_release_layer_fence(session, i);
-	}
+
+	/* Signal all session timelines including present, output, and overlay fences. */
+	DISPMSG("mtkfb_release_session_fence session=0x%x\n", session);
+	mtkfb_release_session_fence(session);
 	return 0;
 }
 
